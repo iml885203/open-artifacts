@@ -37,6 +37,7 @@ import {
   createDesign,
   inspectDesign,
 } from "../../services/design.js";
+import { commitHtmlDesign } from "../../services/design-html.js";
 import {
   findInText,
   htmlToText,
@@ -155,78 +156,100 @@ export function registerArtifactTools(server: McpServer, t: ToolEnv): void {
         let properties: Record<string, unknown> = snapshot;
         let boardElements: Set<string> | undefined;
         if (boardId) {
-          const native = snapshot.native;
-          const page = native?.layout.value.find(({ boards }) =>
-            boards.some(({ id }) => id === boardId),
-          );
-          const board = page?.boards.find(({ id }) => id === boardId);
-          if (!native || !page || !board)
-            throw new ApiError(
-              "not_found",
-              "Design artboard not found at this version.",
-            );
-          const ids = new Set(board.elements.map(({ id }) => id));
-          const resolvedElements: DesignResolvedNode[] =
-            projectDesignComponents(native)
-              .board(board.id)
-              .map(({ layer, label, appearance, lineage }) => ({
-                ...layer,
-                label,
-                ...(appearance && { appearance }),
-                ...(lineage && { provenance: lineage }),
-              }));
-          boardElements = new Set(resolvedElements.map(({ id }) => id));
-          const componentValue = native.components?.value;
-          const instances = Object.fromEntries(
-            Object.entries(componentValue?.instances ?? {}).filter(([id]) =>
-              ids.has(id),
-            ),
-          );
-          const definitionIds = new Set(
-            Object.values(instances).map(({ definitionId }) => definitionId),
-          );
-          const definitions = Object.fromEntries(
-            Object.entries(componentValue?.definitions ?? {}).filter(([id]) =>
-              definitionIds.has(id),
-            ),
-          );
-          if (preview) {
-            const size = board.size ?? designArtboardPreset(board.device);
-            rendered = await captureDesignBoard(
-              env,
-              id,
-              snapshot.version,
+          const htmlBoard = snapshot.htmlBoards?.[boardId];
+          if (htmlBoard) {
+            if (preview) {
+              const size =
+                htmlBoard.size ?? designArtboardPreset(htmlBoard.device);
+              rendered = await captureDesignBoard(
+                env,
+                id,
+                snapshot.version,
+                boardId,
+                size,
+                contentViewer(env, user.id, t.sessionEpoch),
+              );
+            }
+            properties = {
+              version: snapshot.version,
               boardId,
-              size,
-              contentViewer(env, user.id, t.sessionEpoch),
+              board: htmlBoard,
+              ...(rendered && { preview: rendered.geometry }),
+            };
+          } else {
+            const native = snapshot.native;
+            const page = native?.layout.value.find(({ boards }) =>
+              boards.some(({ id }) => id === boardId),
             );
-          }
-          properties = {
-            version: snapshot.version,
-            pageId: page.id,
-            board,
-            resolvedElements,
-            ...(native.components && {
-              components: {
-                revision: native.components.revision,
-                value: componentValue && {
-                  schemaVersion: 1,
-                  definitions,
-                  instances,
-                },
-              },
-            }),
-            ...(native.styles && { styles: native.styles }),
-            ...(rendered && { preview: rendered.geometry }),
-            elements: Object.fromEntries(
-              Object.entries(native.elements).filter(([id]) => ids.has(id)),
-            ),
-            appearance: Object.fromEntries(
-              Object.entries(native.appearance ?? {}).filter(([id]) =>
+            const board = page?.boards.find(({ id }) => id === boardId);
+            if (!native || !page || !board)
+              throw new ApiError(
+                "not_found",
+                "Design artboard not found at this version.",
+              );
+            const ids = new Set(board.elements.map(({ id }) => id));
+            const resolvedElements: DesignResolvedNode[] =
+              projectDesignComponents(native)
+                .board(board.id)
+                .map(({ layer, label, appearance, lineage }) => ({
+                  ...layer,
+                  label,
+                  ...(appearance && { appearance }),
+                  ...(lineage && { provenance: lineage }),
+                }));
+            boardElements = new Set(resolvedElements.map(({ id }) => id));
+            const componentValue = native.components?.value;
+            const instances = Object.fromEntries(
+              Object.entries(componentValue?.instances ?? {}).filter(([id]) =>
                 ids.has(id),
               ),
-            ),
-          };
+            );
+            const definitionIds = new Set(
+              Object.values(instances).map(({ definitionId }) => definitionId),
+            );
+            const definitions = Object.fromEntries(
+              Object.entries(componentValue?.definitions ?? {}).filter(([id]) =>
+                definitionIds.has(id),
+              ),
+            );
+            if (preview) {
+              const size = board.size ?? designArtboardPreset(board.device);
+              rendered = await captureDesignBoard(
+                env,
+                id,
+                snapshot.version,
+                boardId,
+                size,
+                contentViewer(env, user.id, t.sessionEpoch),
+              );
+            }
+            properties = {
+              version: snapshot.version,
+              pageId: page.id,
+              board,
+              resolvedElements,
+              ...(native.components && {
+                components: {
+                  revision: native.components.revision,
+                  value: componentValue && {
+                    schemaVersion: 1,
+                    definitions,
+                    instances,
+                  },
+                },
+              }),
+              ...(native.styles && { styles: native.styles }),
+              ...(rendered && { preview: rendered.geometry }),
+              elements: Object.fromEntries(
+                Object.entries(native.elements).filter(([id]) => ids.has(id)),
+              ),
+              appearance: Object.fromEntries(
+                Object.entries(native.appearance ?? {}).filter(([id]) =>
+                  ids.has(id),
+                ),
+              ),
+            };
+          }
         }
         const result = (message: string, values: Record<string, unknown>) => {
           const response = ok(message, values);
@@ -284,6 +307,17 @@ export function registerArtifactTools(server: McpServer, t: ToolEnv): void {
             t.agentNow(),
             t.exec,
           ),
+        ),
+      ),
+  );
+  server.registerTool(
+    "design_html_apply",
+    toolConfig("design_html_apply", sp),
+    (input) =>
+      guard(async () =>
+        ok(
+          "Updated HTML artboard",
+          await commitHtmlDesign(env, user, input, t.agentNow(), t.exec),
         ),
       ),
   );

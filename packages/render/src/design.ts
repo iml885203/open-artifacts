@@ -64,7 +64,8 @@ ${body}
 `;
 
 export function renderDesign(source: DesignSource) {
-  if (source.native) return renderNative(source, source.native);
+  if (source.native)
+    return withHtmlBoards(source, renderNative(source, source.native));
   const f = source.fields;
   const spacing = f["token.spacing"].value;
   const files: Record<string, string> = {
@@ -120,6 +121,29 @@ export function renderDesign(source: DesignSource) {
       const html = files[designBoardPath(board)] ?? "";
       return `<section><h2>${board === "welcome" ? "Welcome" : "Review"}</h2><iframe title="${board} board" sandbox srcdoc="${escapeHtml(html)}"></iframe></section>`;
     }).join("")}</main>`,
+  );
+  return withHtmlBoards(source, files);
+}
+
+function withHtmlBoards(source: DesignSource, files: Record<string, string>) {
+  const boards = Object.entries(source.htmlBoards ?? {});
+  if (!boards.length) return files;
+  // The board source lives in srcdoc with no sandbox grants. Its own CSP is
+  // additive to the content host's policy and prevents resource requests.
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">`;
+  const cards = boards.map(([id, board]) => {
+    const { width, height } = board.size ?? designArtboardPreset(board.device);
+    const frame = `<iframe title="${escapeHtml(board.name)}" sandbox="" srcdoc="${escapeHtml(csp + board.source)}" style="display:block;width:${width}px;height:${height}px;border:0;background:white"></iframe>`;
+    files[designBoardPath(id)] = page(
+      escapeHtml(board.name),
+      "body{margin:0;background:#eef0f3}iframe{max-width:100vw}",
+      frame,
+    );
+    return `<section><h2>${escapeHtml(board.name)}</h2>${frame}</section>`;
+  });
+  files[DESIGN_PREVIEW] = files[DESIGN_PREVIEW].replace(
+    "</body>",
+    `<section aria-label="HTML artboards"><h1>HTML artboards</h1>${cards.join("")}</section></body>`,
   );
   return files;
 }

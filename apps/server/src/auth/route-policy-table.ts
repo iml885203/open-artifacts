@@ -291,6 +291,7 @@ export const ROUTE_POLICY: Readonly<Record<string, Policy>> = {
   "POST /api/v1/design": { org: "artifact.create" },
   [`GET ${ARTS}/design`]: art("version.file"),
   [`POST ${ARTS}/design`]: art("publish", signedIn),
+  [`POST ${ARTS}/design/html`]: art("publish", signedIn),
   [`POST ${ARTS}/design/undo`]: art("publish", signedIn),
   [`GET ${ARTS}`]: art("view"),
   // A plan-capped member may change visibility only (patch applies it).
@@ -668,6 +669,7 @@ export const TOOL_POLICY: Readonly<Record<string, Policy>> = {
   design_create: { org: "artifact.create" },
   design_inspect: art("version.file"),
   design_apply: art("publish"),
+  design_html_apply: art("publish"),
   design_undo: art("publish"),
   publish_artifact: { org: "artifact.create" },
   create_upload: { user: "authorizes the target artifact itself" },

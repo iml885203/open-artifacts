@@ -85,6 +85,7 @@ import { FrameLoader, LOAD_TIMEOUT_MS, LOADER_DELAY_MS } from "./FrameLoader";
 import { FsTip, FullScreenEscape } from "./FullScreenEscape";
 import { frameLoad, SANDBOX, safeContentUrl } from "./frame";
 import { GuestBar, GuestOffer, useFirstCommentOffer } from "./guest";
+import { HtmlDesignCanvas } from "./HtmlDesignCanvas";
 import { FullLive, GoneBanner, LiveAnnouncer, TitleLive } from "./LiveChip";
 import {
   createLimiter,
@@ -322,6 +323,7 @@ function Viewer({
     !explicitVersion,
   );
   const source = snapshot.data;
+  const [htmlCanvasActive, setHtmlCanvasActive] = useState(false);
   // The native source can advance on a commit receipt before the viewer's
   // frame version catches up. Mint the immutable URL for that exact source.
   const content = useContentUrl(
@@ -1203,48 +1205,79 @@ function Viewer({
               />
             </div>
           )}
-          {!isDoc && native && canvasSource ? (
+          {!isDoc && canvasSource && (native || canvasSource.htmlBoards) ? (
             <div className="oa-vmain relative">
-              <DesignCanvas
-                artifactId={artifact.id}
-                commit={designCommit}
-                propertyState={designState[0]}
-                setPropertyState={designState[1]}
-                source={canvasSource}
-                native={native}
-                imageBase={imageBase}
-                selection={liveDesignSelection(selection, native)}
-                onSelect={setSelection}
-                cameras={designCameras}
-                shown={shown}
-                compact={compactDesign}
-                commentsOpen={listShown}
-                openComments={
-                  commentsOn ? () => openSurface.current() : undefined
-                }
-                properties={
-                  !chromeless && authed
-                    ? (creatingLayer, shapeSize) => (
-                        <DesignProperties
-                          shapeSize={shapeSize}
-                          creatingLayer={creatingLayer}
-                          id={artifact.id}
-                          version={version}
-                          editable={designMode === "current"}
-                          fixedVersion={explicitVersion}
-                          state={designState[0]}
-                          setState={designState[1]}
-                          replaceImage={selection.replaceImage}
-                          selectedArtboard={selection.artboard}
-                          commit={designCommit}
-                          selection={liveDesignSelection(selection, native)}
-                        />
-                      )
-                    : undefined
-                }
-                comments={cmt}
-                version={canvasSource.version}
-              />
+              {htmlCanvasActive || !native ? (
+                <HtmlDesignCanvas
+                  artifactId={artifact.id}
+                  version={canvasSource.version}
+                  boards={canvasSource.htmlBoards ?? {}}
+                  editable={designMode === "current"}
+                  nativeAvailable={!!native}
+                  onNative={() => setHtmlCanvasActive(false)}
+                  onCommitted={(committedVersion) => {
+                    const minimum = Math.max(
+                      designCommitState.minimumSourceVersion.current,
+                      committedVersion,
+                    );
+                    designCommitState.minimumSourceVersion.current = minimum;
+                    designCommitState.state[1]((previous) => ({
+                      ...previous,
+                      minimumSourceVersion: minimum,
+                    }));
+                  }}
+                />
+              ) : native ? (
+                <>
+                  <button
+                    className="absolute right-3 top-3 z-20 rounded border bg-background px-3 py-1 text-xs shadow"
+                    type="button"
+                    onClick={() => setHtmlCanvasActive(true)}
+                  >
+                    HTML artboards
+                  </button>
+                  <DesignCanvas
+                    artifactId={artifact.id}
+                    commit={designCommit}
+                    propertyState={designState[0]}
+                    setPropertyState={designState[1]}
+                    source={canvasSource}
+                    native={native}
+                    imageBase={imageBase}
+                    selection={liveDesignSelection(selection, native)}
+                    onSelect={setSelection}
+                    cameras={designCameras}
+                    shown={shown}
+                    compact={compactDesign}
+                    commentsOpen={listShown}
+                    openComments={
+                      commentsOn ? () => openSurface.current() : undefined
+                    }
+                    properties={
+                      !chromeless && authed
+                        ? (creatingLayer, shapeSize) => (
+                            <DesignProperties
+                              shapeSize={shapeSize}
+                              creatingLayer={creatingLayer}
+                              id={artifact.id}
+                              version={version}
+                              editable={designMode === "current"}
+                              fixedVersion={explicitVersion}
+                              state={designState[0]}
+                              setState={designState[1]}
+                              replaceImage={selection.replaceImage}
+                              selectedArtboard={selection.artboard}
+                              commit={designCommit}
+                              selection={liveDesignSelection(selection, native)}
+                            />
+                          )
+                        : undefined
+                    }
+                    comments={cmt}
+                    version={canvasSource.version}
+                  />
+                </>
+              ) : null}
             </div>
           ) : !isDoc && design && snapshot.isPending ? (
             <div className="oa-vmain" aria-busy="true" />
@@ -1253,6 +1286,7 @@ function Viewer({
           ) : null}
           {!isDoc &&
             !native &&
+            !canvasSource?.htmlBoards &&
             !(design && snapshot.isPending) &&
             !url &&
             !content.current &&
@@ -1261,51 +1295,55 @@ function Viewer({
                 {loader}
               </div>
             )}
-          {!isDoc && url && !native && !(design && snapshot.isPending) && (
-            <div className="oa-vmain" aria-busy={ready ? undefined : true}>
-              {loader}
-              {renav && (
-                <RenavNotice
-                  onReload={reload}
-                  onDismiss={() => setRenav(false)}
+          {!isDoc &&
+            url &&
+            !native &&
+            !canvasSource?.htmlBoards &&
+            !(design && snapshot.isPending) && (
+              <div className="oa-vmain" aria-busy={ready ? undefined : true}>
+                {loader}
+                {renav && (
+                  <RenavNotice
+                    onReload={reload}
+                    onDismiss={() => setRenav(false)}
+                  />
+                )}
+                {slow && (
+                  <SlowNotice
+                    cpu={(cpu.hits ?? 0) > 0 || cpu.recent}
+                    reloads={reloads}
+                    admin={cpu.admin}
+                    paid={cpu.paid}
+                    onReload={reload}
+                    onDismiss={() => {
+                      dismissed.current = true;
+                      clearTimeout(slowTimer.current);
+                      setSlow(false);
+                    }}
+                  />
+                )}
+                {/* No src prop: the bridge sets it (loadArtifactFrame). */}
+                <iframe
+                  key={frame.key}
+                  ref={setEl}
+                  className="oa-vframe"
+                  data-painted={painted ? "" : undefined}
+                  onLoad={onFrameLoad}
+                  title={artifact.title}
+                  sandbox={SANDBOX}
+                  referrerPolicy="no-referrer"
+                  allow="clipboard-write"
                 />
-              )}
-              {slow && (
-                <SlowNotice
-                  cpu={(cpu.hits ?? 0) > 0 || cpu.recent}
-                  reloads={reloads}
-                  admin={cpu.admin}
-                  paid={cpu.paid}
-                  onReload={reload}
-                  onDismiss={() => {
-                    dismissed.current = true;
-                    clearTimeout(slowTimer.current);
-                    setSlow(false);
-                  }}
+                {commentsOn && <PinBeside frame={el} />}
+                <AskSlots
+                  frame={el}
+                  artifactId={artifact.id}
+                  reported={askSlots}
+                  setSize={setAskSlotSize}
+                  enabled={authed}
                 />
-              )}
-              {/* No src prop: the bridge sets it (loadArtifactFrame). */}
-              <iframe
-                key={frame.key}
-                ref={setEl}
-                className="oa-vframe"
-                data-painted={painted ? "" : undefined}
-                onLoad={onFrameLoad}
-                title={artifact.title}
-                sandbox={SANDBOX}
-                referrerPolicy="no-referrer"
-                allow="clipboard-write"
-              />
-              {commentsOn && <PinBeside frame={el} />}
-              <AskSlots
-                frame={el}
-                artifactId={artifact.id}
-                reported={askSlots}
-                setSize={setAskSlotSize}
-                enabled={authed}
-              />
-            </div>
-          )}
+              </div>
+            )}
           {((commentsOn && surface === "column" && columnShown && !panelOpen) ||
             (panelOpen && (authed || commentsTab) && !chromeless)) && (
             <CommentsResizer />

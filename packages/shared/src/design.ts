@@ -371,6 +371,25 @@ export const DesignNativeSchema = z.strictObject({
     .optional(),
   components: fieldState(DesignComponentsSchema.nullable()).optional(),
 });
+export const DESIGN_HTML_BOARD_MAX_CHARS = 128 * 1024;
+export const DesignHtmlBoardValueSchema = z.strictObject({
+  name: Label,
+  device: z.enum(["desktop", "mobile"]),
+  source: z.string().min(1).max(DESIGN_HTML_BOARD_MAX_CHARS),
+  size: z.strictObject({ width: Dimension, height: Dimension }).optional(),
+  designSystem: z
+    .strictObject({ artifactId: z.string().refine(isId), version: Version })
+    .optional(),
+});
+export const DesignHtmlBoardsSchema = z
+  .record(
+    DesignElementIdSchema,
+    DesignHtmlBoardValueSchema.extend({ revision: Revision }),
+  )
+  .refine(
+    (boards) => Object.keys(boards).length <= 12,
+    "Use up to 12 HTML artboards.",
+  );
 export const DesignSourceSchema = z.strictObject({
   renderer: z.literal("html-v1"),
   fields: z.strictObject({
@@ -385,6 +404,7 @@ export const DesignSourceSchema = z.strictObject({
     "asset.mark": fieldState(DESIGN_FIELDS["asset.mark"]),
   }),
   native: DesignNativeSchema.optional(),
+  htmlBoards: DesignHtmlBoardsSchema.optional(),
 });
 export type DesignSource = z.infer<typeof DesignSourceSchema>;
 export const DesignSnapshotSchema = DesignSourceSchema.extend({
@@ -642,5 +662,14 @@ export const DesignCommitSchema = z.object({
   version: Version,
   url: z.string(),
 });
+export const DesignHtmlApplySchema = z.strictObject({
+  id: z.string().refine(isId),
+  requestId: Revision,
+  baseVersion: Version,
+  boardId: DesignElementIdSchema,
+  revision: Revision.nullable(),
+  value: DesignHtmlBoardValueSchema.nullable(),
+});
 export const designPath = (id: string) => `/api/v1/artifacts/${id}/design`;
+export const designHtmlPath = (id: string) => `${designPath(id)}/html`;
 export const DESIGN_CREATE_PATH = "/api/v1/design";

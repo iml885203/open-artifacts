@@ -653,6 +653,26 @@ export const SURFACES: readonly Surface[] = [
     ),
   ),
   rest(
+    "rest HTML design apply",
+    "publish",
+    [`POST ${ARTS}/design/html`],
+    exact(
+      "POST",
+      (id) => `${A(id)}/design/html`,
+      (id) => ({
+        body: {
+          id,
+          requestId: DESIGN_REQUEST,
+          baseVersion: 1,
+          boardId: DESIGN_REQUEST,
+          revision: null,
+          value: null,
+        },
+      }),
+      badRequest,
+    ),
+  ),
+  rest(
     "rest design undo",
     "publish",
     [`POST ${ARTS}/design/undo`],
@@ -1402,6 +1422,22 @@ export const SURFACES: readonly Surface[] = [
     "design_apply",
     "publish",
     tool("design_apply", (id) => ({ id, ...DESIGN_APPLY }), notDesignTool),
+  ),
+  mcp(
+    "design_html_apply",
+    "publish",
+    tool(
+      "design_html_apply",
+      (id) => ({
+        id,
+        requestId: DESIGN_REQUEST,
+        baseVersion: 1,
+        boardId: DESIGN_REQUEST,
+        revision: null,
+        value: null,
+      }),
+      notDesignTool,
+    ),
   ),
   mcp(
     "design_undo",
