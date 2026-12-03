@@ -116,7 +116,7 @@ test("real local comment anchor survives a remote edit and reload", async ({
   });
 });
 
-test("bounded 2MB editor refusal and deletion recover through local storage", async ({
+test("unbroken 2MB editor refusal and deletion recover through local storage", async ({
   page,
   member,
 }, info) => {
@@ -137,11 +137,7 @@ test("bounded 2MB editor refusal and deletion recover through local storage", as
   ] as const) {
     await editor.click();
     await page.keyboard.press("ControlOrMeta+End");
-    await page.keyboard.insertText(
-      (letter.repeat(200) + " ")
-        .repeat(Math.ceil(length / 201))
-        .slice(0, length),
-    );
+    await page.keyboard.insertText(letter.repeat(length));
     await expect(
       page.locator('.oa-docstate[data-state="saving"]'),
     ).toBeVisible();
