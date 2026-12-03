@@ -2,8 +2,10 @@ import {
   ArtifactPatchSchema,
   CopyArtifactInputSchema,
   DESIGN_CREATE_PATH,
+  DESIGN_HTML_BOARD_MAX_CHARS,
   DesignApplySchema,
   DesignCreateSchema,
+  DesignHtmlApplySchema,
   DesignInspectSchema,
   DesignUndoSchema,
   DocSaveVersionBodySchema,
@@ -52,6 +54,7 @@ import {
   createDesign,
   inspectDesign,
 } from "../services/design.js";
+import { commitHtmlDesign } from "../services/design-html.js";
 import {
   editDoc,
   restoreDocVersion,
@@ -205,6 +208,40 @@ export function mountArtifacts(app: AppType): void {
       ),
     ),
   );
+  app.post(`${ARTIFACT}/design/html`, async (c) => {
+    const bytes = await readCapped(
+      c,
+      2 * DESIGN_HTML_BOARD_MAX_CHARS + 64 * 1024,
+    );
+    let raw: unknown;
+    try {
+      raw = JSON.parse(utf8Decoder.decode(bytes));
+    } catch {
+      throw new ApiError("bad_request", "Invalid JSON body");
+    }
+    const parsed = DesignHtmlApplySchema.safeParse(raw);
+    if (!parsed.success)
+      throw new ApiError(
+        "bad_request",
+        "Invalid HTML Design request",
+        parsed.error.issues,
+      );
+    const input = parsed.data;
+    if (input.id !== idParam(c))
+      throw new ApiError(
+        "bad_request",
+        "The HTML Design id does not match the URL.",
+      );
+    return c.json(
+      await commitHtmlDesign(
+        c.env,
+        requireUser(c),
+        input,
+        agentOf(c),
+        execCtx(c),
+      ),
+    );
+  });
   app.post(`${ARTIFACT}/design/undo`, async (c) =>
     c.json(
       await commitDesign(

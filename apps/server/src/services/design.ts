@@ -72,7 +72,7 @@ function* authoredImages(
   }
 }
 
-async function authoredPlan(
+export async function authoredPlan(
   env: Env,
   id: string,
   source: DesignSource,
@@ -546,6 +546,15 @@ function applyChanges(
     return { field, revision, value: original.value };
   });
   if (native) {
+    const nativeBoards = native.layout.value.reduce(
+      (count, page) => count + page.boards.length,
+      0,
+    );
+    if (nativeBoards + Object.keys(current.htmlBoards ?? {}).length > 12)
+      throw new ApiError(
+        "bad_request",
+        "Use up to 12 Design artboards in total.",
+      );
     validateStyleReferences(native, applying ? undefined : current);
     validateFreeSizing(native, applying ? undefined : current);
     if (applying && !component && current.native) {
@@ -622,6 +631,7 @@ function applyChanges(
       renderer: current.renderer,
       fields,
       native,
+      htmlBoards: current.htmlBoards,
     }),
     inverse,
   };
@@ -772,6 +782,11 @@ export async function commitDesign(
       if (!Array.isArray(receipt) && receipt.schemaVersion !== 1)
         throw new ApiError("bad_request", "Unsupported Design undo receipt.");
       changes = Array.isArray(receipt) ? receipt : receipt.changes;
+      if (!changes.length)
+        throw new ApiError(
+          "bad_request",
+          "This Design version has no native field changes to undo. Restore an earlier version or edit the HTML artboard directly.",
+        );
       dependencies = Array.isArray(receipt) ? [] : receipt.guards;
     } else {
       throw new ApiError("bad_request", "Missing Design changes.");

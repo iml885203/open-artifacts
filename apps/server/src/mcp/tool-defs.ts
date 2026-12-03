@@ -17,6 +17,7 @@ import {
   DesignApplyToolSchema,
   DesignCreateSchema,
   DesignElementIdSchema,
+  DesignHtmlApplySchema,
   DesignInspectSchema,
   DesignUndoSchema,
   EditCommentInputSchema,
@@ -85,6 +86,25 @@ export const TOOL_DEFS = [
     },
     description:
       "Open Artifacts: Atomically edit Design fields or apply one linked-component or measured geometry operation. Supply exactly one of changes or componentOp. For measured Group, Ungroup and Align on ordinary and linked layers use componentOp.kind editMeasuredGeometry with the inspected layout and components revisions, boardId and a typed edit. Supply destination-local placement and only the size axes that need explicit Fixed values. If measurement dependencies changed, inspect and preview again before submitting a new request. Use the baseVersion and each revision returned by design_inspect. For a native Design edit field layout using native.layout.revision and an ordered array of pages {id,name,boards}, with boards {id,name,device: desktop or mobile,elements} and elements {id,kind: heading, text, button, input, rectangle, ellipse, container or image,parentId?,targetBoardId?,placement?}. Omit layer placement for Flow or set {mode: free, x, y} for Free. Free coordinates are signed integers in [-100000,100000] measured from the immediate parent’s padding edge. Free paints above Flow siblings. Free sizing supports Hug and Fixed with a numeric dimension. Effective Fill is invalid. Submit placement plus any necessary appearance overrides atomically. When resizing a Free layer, include the unchanged layout value with its opaque revision and the appearance change. This advances both revisions. Set an Artboard’s optional position: {x,y} to place or move it on the Canvas, keeping its id. Each coordinate is an integer from -100000 to 100000. Omit position for automatic placement. Set optional size: {width,height} to resize the Artboard viewport, using integers from 160 to 4096. Omit size for the Desktop or Mobile preset. Set background: transparent or a six-digit hex color (including #ffffff) to use an edge-to-edge Artboard surface. New Artboards default to transparent. Omitting background keeps the existing surface, including legacy padding on older Artboards. Use fresh UUIDs for new IDs. In the same batch add an element's text via field element.<id>, revision null, value its label, or remove its text via value null using its current revision. For a label-only edit use element.<id> and native.elements[id].revision. Set mode: authoring on Artboards for top-aligned content. Nest by parentId, pointing to an earlier container on the same Artboard. Edit appearance via appearance.<id> with native.appearance[id].revision (null if absent). Set width and height in pixels, or set widthMode and heightMode to fixed, fill (available parent dimension), or hug (content size). Set gap, padding, radius, fontSize, fill/color (six-digit hex), direction (row/column), wrap (true/false for containers), align (start/center/end/stretch), justify (main-axis alignment), asset (sun/moon) or image (an immutable design/assets/<lowercase SHA-256>.png, .jpg or .webp path). For a new image, call create_upload with this path, artifactId, matching MIME type and sha256, PUT the original bytes, then pass uploads: {path: uploadId} alongside the matching appearance change. New still PNG, JPEG and WebP images may be up to 25 MiB, 8,192 pixels per side and 32 megapixels. The server verifies image structure, MIME, dimensions and SHA-256. It does not decode pixels. Preview the original in a browser and replace it if it cannot be displayed. Invalid structure rejects the entire batch with details.reason design_image_invalid. The current version's image references can be reused without an upload. Legacy inline image data remains readable. The value replaces the appearance object by default. Pass merge: true on an appearance change to update only the supplied properties, using the same appearance revision. Clear appearance with null when removing the element in the same batch. Generate a UUID requestId and reuse it for a retry of the same command. Update the styles field with a map of named appearances, using native.styles.revision or null if absent. Elements reference a style by name and override its properties locally. Other fields may change independently. Field conflicts report current values and revisions.",
+  },
+  {
+    name: "design_html_apply",
+    inputSchema: DesignHtmlApplySchema,
+    example: {
+      id: ID,
+      requestId: REQUEST,
+      baseVersion: 1,
+      boardId: REQUEST,
+      revision: null,
+      value: {
+        name: "Library",
+        device: "desktop",
+        source:
+          '<!doctype html><html><head><style>body{font:16px sans-serif}</style></head><body><main data-oa-node="library">Library</main></body></html>',
+      },
+    },
+    description:
+      "Open Artifacts: Create, replace or remove one static HTML/CSS artboard inside a Design. Inspect the Design first, then pass its baseVersion and that board's revision (null for a new board). The source is the complete HTML document; the same bytes remain editable in Code mode. Stable data-oa-node IDs identify visual layers. To use a design-sync catalog, read its versioned design-system.json, board-tokens.css and approved component snippet with get_artifact, copy the desired CSS/HTML into this board, and set value.designSystem to {artifactId,version}; the server verifies the pin and later syncs never silently change this board. Scripts, event handlers, embedded frames and arbitrary network resources are rejected. Concurrent edits to another board are preserved; a changed board returns its current value and revision. Reuse requestId only for an identical retry. Pass value: null to remove an existing board.",
   },
   {
     name: "design_undo",
