@@ -516,6 +516,7 @@ function Loaded({
             onEnter={() => {
               dismissToast(NEW_DOC_TOAST);
               editor?.commands.focus("start");
+              editor?.view.focus();
             }}
             inputRef={titleInput}
           />
