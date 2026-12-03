@@ -18,7 +18,7 @@ export type DocStatus = "connecting" | "saving" | "saved" | "offline";
  * past the limit so users can remove content to recover instead of deadlocking.
  */
 export const DOC_TOO_LARGE =
-  "This doc is full (2 MB). Remove content to keep editing, or start a new doc.";
+  "This doc is full (2 MB). Changes were not saved. Remove content to keep editing, or start a new doc.";
 /** The server's code for a rejected write that would grow the doc past its limit. */
 export const DOC_TOO_LARGE_CODE = "doc_too_large";
 const GENERIC_ERROR = "This doc can't save changes right now.";

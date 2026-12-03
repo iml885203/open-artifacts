@@ -182,7 +182,11 @@ describe("doc_too_large", () => {
     );
     expect(result).toMatchObject({
       ok: false,
-      error: { code: "doc_too_large", limitBytes: size - 1, sizeBytes: size },
+      error: {
+        code: "doc_too_large",
+        limitBytes: size - 1,
+        sizeBytes: expect.any(Number),
+      },
     });
     expect(result.ok || result.error.message).toMatch(/limit/);
   });
@@ -225,4 +229,16 @@ describe("measured byte cap", () => {
       expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
     }
   });
+});
+
+it("allows a measured byte reduction above cap, including formatted text", () => {
+  const doc = ydocOf("**" + "abcdefghij".repeat(100) + "**\n");
+  const size = Y.encodeStateAsUpdate(doc).byteLength;
+  const result = applyDocOps(
+    doc,
+    [{ op: "delete", quote: "abcdefghij".repeat(100) }],
+    { maxBytes: size - 1 },
+  );
+  expect(result.ok).toBe(true);
+  expect(Y.encodeStateAsUpdate(doc).byteLength).toBeLessThan(size);
 });

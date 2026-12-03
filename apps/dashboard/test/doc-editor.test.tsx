@@ -717,7 +717,7 @@ describe("DocEditor", () => {
       ),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /^This doc is full \(2 MB\)\. Remove content to keep editing, or start a new doc\.$/,
+      /^This doc is full \(2 MB\)\. Changes were not saved\. Remove content to keep editing, or start a new doc\.$/,
     );
     expect(screen.getByRole("alert").textContent).not.toMatch(/plan|upgrade/i);
     expect(screen.getByRole("button", { name: "New doc" })).toBeVisible();
@@ -767,12 +767,12 @@ describe("DocEditor", () => {
         "rejected text",
       ),
     );
-    // Recovery lives in a separate change; the base editor is read-only at cap.
+    // Recovery uses encoded-byte checks and can accept actual shrinks.
     expect(screen.getByRole("alert")).toBeVisible();
     expect(screen.queryByRole("toolbar")).toBeNull();
     expect(
       document.querySelector(".ProseMirror")?.getAttribute("contenteditable"),
-    ).toBe("false");
+    ).toBe("true");
     // A repeat error does not rebuild again.
     act(() => second.frame(frame));
     // The rebuild is queued with setTimeout(0); a timer queued now runs after it.
