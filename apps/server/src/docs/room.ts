@@ -884,7 +884,9 @@ export class DocRoom extends DurableObject<Env> {
           );
           if (known) {
             Y.applyUpdate(doc, update);
-            recovery = Y.encodeStateAsUpdate(doc).byteLength < before;
+            recovery =
+              !hasPendingDocUpdates(doc) &&
+              Y.encodeStateAsUpdate(doc).byteLength < before;
           }
         } finally {
           doc.destroy();

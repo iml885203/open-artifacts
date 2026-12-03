@@ -1200,3 +1200,87 @@ it("bounded over-cap recovery rejects unknown/future deletes and persists a real
   expect(textOf(b)).toBe("");
   expect(await inRoom(stub, (r) => r.size())).toBeLessThan(1024);
 });
+
+it("recovery refuses a shrinking delete mixed with unresolved structs without changing persistence", async () => {
+  const stub = roomStub();
+  const seed = new Y.Doc();
+  seed.getText("t").insert(0, "x".repeat(DOC_MAX_BYTES));
+  const snapshot = Y.encodeStateAsUpdate(seed);
+  await runInDurableObject(stub, (room, state) => {
+    state.storage.sql.exec(
+      "INSERT OR REPLACE INTO snapshot (id, state, sv, bytes) VALUES (1, ?, ?, ?)",
+      snapshot,
+      Y.encodeStateVector(seed),
+      snapshot.byteLength,
+    );
+    const r = room as unknown as { snapBytes: number; sv: Map<number, number> };
+    r.snapBytes = snapshot.byteLength;
+    r.sv = Y.decodeStateVector(Y.encodeStateVector(seed));
+  });
+  const client = await connect(stub);
+  const shrunk = new Y.Doc();
+  Y.applyUpdate(shrunk, snapshot);
+  const vector = Y.encodeStateVector(shrunk);
+  shrunk.getText("t").delete(0, DOC_MAX_BYTES);
+  const deletion = Y.encodeStateAsUpdate(shrunk, vector);
+  const missing = new Y.Doc();
+  missing.getText("aux").insert(0, "a");
+  const missingVector = Y.encodeStateVector(missing);
+  missing.getText("aux").insert(1, "b");
+  const send = (update: Uint8Array) => {
+    const out = encoding.createEncoder();
+    encoding.writeVarUint(out, 0);
+    syncProtocol.writeUpdate(out, update);
+    client.ws.send(encoding.toUint8Array(out));
+  };
+  const before = {
+    bytes: await inRoom(stub, (r) => r.size()),
+    rows: await rows(stub),
+  };
+  send(
+    Y.mergeUpdates([deletion, Y.encodeStateAsUpdate(missing, missingVector)]),
+  );
+  await client.ping();
+  expect(client.texts).toContain(DOC_TOO_LARGE_FRAME);
+  expect({
+    bytes: await inRoom(stub, (r) => r.size()),
+    rows: await rows(stub),
+  }).toEqual(before);
+  await runDurableObjectAlarm(stub);
+  const observed = await inRoom(stub, (r) => {
+    const doc = (r as unknown as { loadDoc: () => Y.Doc }).loadDoc();
+    try {
+      return {
+        pendingStructs: doc.store.pendingStructs !== null,
+        pendingDs: doc.store.pendingDs !== null,
+        encoded: Y.encodeStateAsUpdate(doc).byteLength,
+        text: doc.getText("t").length,
+      };
+    } finally {
+      doc.destroy();
+    }
+  });
+  expect(observed).toEqual({
+    pendingStructs: false,
+    pendingDs: false,
+    encoded: snapshot.byteLength,
+    text: DOC_MAX_BYTES,
+  });
+  // A real, fully integrated deletion still works after the refused mixture.
+  send(deletion);
+  await client.ping();
+  await runDurableObjectAlarm(stub);
+  const reloaded = await connect(stub);
+  expect(textOf(reloaded)).toBe("");
+  seed.destroy();
+  shrunk.destroy();
+  missing.destroy();
+  client.ws.close();
+  reloaded.ws.close();
+  await Promise.all([client.closed, reloaded.closed]);
+  await runInDurableObject(stub, async (r, state) => {
+    await (r as unknown as { chain: Promise<unknown> }).chain;
+    await state.storage.sync();
+    await state.storage.deleteAlarm();
+  });
+});
