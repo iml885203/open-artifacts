@@ -1,6 +1,6 @@
 import { isAllowedHref } from "@oa/doc-schema";
 import { Extension, type Extensions } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
+import Collaboration, { isChangeOrigin } from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import type { Fragment, Mark } from "@tiptap/pm/model";
@@ -58,7 +58,7 @@ const LinkGuard = Extension.create({
     return [
       new Plugin({
         filterTransaction(tr) {
-          if (!tr.docChanged || tr.getMeta("y-sync$")) return true;
+          if (!tr.docChanged || isChangeOrigin(tr)) return true;
           const bad = (marks: readonly Mark[]) =>
             marks.some(
               (m) => m.type.name === "link" && !isAllowedHref(m.attrs.href),
@@ -260,7 +260,7 @@ function capGuard(ydoc: Y.Doc, isTooLarge: () => boolean) {
       return [
         new Plugin({
           filterTransaction(tr) {
-            if (!isTooLarge() || !tr.docChanged || tr.getMeta("y-sync$"))
+            if (!isTooLarge() || !tr.docChanged || isChangeOrigin(tr))
               return true;
             const before = Y.encodeStateAsUpdate(ydoc);
             const candidate = new Y.Doc();
