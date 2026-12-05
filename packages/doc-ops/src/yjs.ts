@@ -50,6 +50,7 @@ export type EditResult =
       applied: number;
       changes: OpImportChange[];
       /** ProseMirror positions in the updated doc spanning the changed region. */
+      netShrink?: boolean;
       changedRange?: { from: number; to: number };
     }
   | { ok: false; error: DocOpError };
@@ -85,8 +86,8 @@ export function applyDocOps(
   const before = yXmlFragmentToDoc(fragment);
   const planned = applyOpsToDoc(before, ops);
   if (!planned.ok) return planned;
-  if (size > limit) return tooLarge(size, limit);
   // Measure a disposable candidate: attributes and marks count as storage too.
+  let netShrink = false;
   const candidate = new Y.Doc();
   try {
     Y.applyUpdate(candidate, Y.encodeStateAsUpdate(ydoc));
@@ -97,7 +98,8 @@ export function applyDocOps(
     });
     if (hasPendingDocUpdates(candidate)) return notReady();
     const measured = Y.encodeStateAsUpdate(candidate).byteLength;
-    if (measured > limit) return tooLarge(measured, limit);
+    netShrink = measured < size;
+    if (measured > limit && !netShrink) return tooLarge(measured, limit);
   } finally {
     candidate.destroy();
   }
@@ -122,6 +124,7 @@ export function applyDocOps(
   return {
     ok: true,
     applied: (ops as unknown[]).length,
+    ...(netShrink ? { netShrink: true } : {}),
     changes: planned.changes,
     ...(changedRange ? { changedRange } : {}),
   };

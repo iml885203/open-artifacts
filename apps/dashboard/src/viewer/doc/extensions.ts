@@ -1,13 +1,14 @@
 import { isAllowedHref } from "@oa/doc-schema";
 import { Extension, type Extensions } from "@tiptap/core";
-import Collaboration from "@tiptap/extension-collaboration";
+import Collaboration, { isChangeOrigin } from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import type { Fragment, Mark } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
-import type * as Y from "yjs";
+import { updateYFragment } from "y-prosemirror";
+import * as Y from "yjs";
 import {
   type CommentAnchorsConfig,
   commentAnchorsExtension,
@@ -57,7 +58,7 @@ const LinkGuard = Extension.create({
     return [
       new Plugin({
         filterTransaction(tr) {
-          if (!tr.docChanged || tr.getMeta("y-sync$")) return true;
+          if (!tr.docChanged || isChangeOrigin(tr)) return true;
           const bad = (marks: readonly Mark[]) =>
             marks.some(
               (m) => m.type.name === "link" && !isAllowedHref(m.attrs.href),
@@ -251,6 +252,40 @@ export function contentExtensions(): Extensions {
   ];
 }
 
+/** Use encoded bytes, including attributes and marks, just as the server does. */
+function capGuard(ydoc: Y.Doc, isTooLarge: () => boolean) {
+  return Extension.create({
+    name: "capGuard",
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          filterTransaction(tr) {
+            if (!isTooLarge() || !tr.docChanged || isChangeOrigin(tr))
+              return true;
+            const before = Y.encodeStateAsUpdate(ydoc);
+            const candidate = new Y.Doc();
+            try {
+              Y.applyUpdate(candidate, before);
+              candidate.clientID = ydoc.clientID;
+              updateYFragment(
+                candidate,
+                candidate.getXmlFragment("default"),
+                tr.doc,
+                { mapping: new Map(), isOMark: new Map() },
+              );
+              return (
+                Y.encodeStateAsUpdate(candidate).byteLength < before.byteLength
+              );
+            } finally {
+              candidate.destroy();
+            }
+          },
+        }),
+      ];
+    },
+  });
+}
+
 const AGENT_EDIT_KEY = new PluginKey("oaAgentEdit");
 const AGENT_HIGHLIGHT_MS = 3000;
 
@@ -348,7 +383,7 @@ export function collabExtensions(opts: {
   outsider: boolean;
   /** Where the carets live, for the flag timers; the editor's DOM. */
   root?: () => ParentNode | null;
-  /** True while the doc is at its 2 MB cap (allows deletes only). */
+  isTooLarge?: () => boolean;
   /** Inline comment & Ask anchor decorations (#2535). */
   commentAnchors?: () => CommentAnchorsConfig;
   /** Subscribe to transient agent edit range events (#2118 / #1100). */
@@ -358,6 +393,7 @@ export function collabExtensions(opts: {
   const activity = new CaretActivity(opts.root ?? (() => document));
   return [
     Placeholder,
+    ...(opts.isTooLarge ? [capGuard(opts.ydoc, opts.isTooLarge)] : []),
     ...(opts.commentAnchors
       ? [commentAnchorsExtension(opts.commentAnchors)]
       : []),

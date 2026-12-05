@@ -287,12 +287,13 @@ function Loaded({
     [],
   );
   const tooLarge = error === DOC_TOO_LARGE_CODE;
+  const tooLargeRef = useRef(tooLarge);
+  tooLargeRef.current = tooLarge;
   // Only the server's hello grants editing (#2490): never before it, and a
   // read hello (a viewer, or a full room) wins over what the page thinks. A
   // closed socket (access gone, doc deleted) takes no edits.
   const editable =
     canEdit &&
-    !tooLarge &&
     snap.role === "edit" &&
     snap.ended === null &&
     // "You can read, and editing comes back when it reconnects."
@@ -344,6 +345,7 @@ function Loaded({
         user,
         outsider,
         root: () => page.current,
+        isTooLarge: () => tooLargeRef.current,
         commentAnchors: () => anchorCfgRef.current,
         onAgentEdit: (cb) => room.onAgentEdit(cb),
         highlightsEnabled: () => enhancementsRef.current,

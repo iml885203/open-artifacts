@@ -857,25 +857,50 @@ export class DocRoom extends DurableObject<Env> {
     // parseUpdateMeta skips the delete set, so a truncated update would pass
     // and then wedge every flush, compaction and joiner.
     let structs: { id: { client: number; clock: number }; length: number }[];
+    let hasDeletes = false;
     try {
       const decoded = Y.decodeUpdate(update);
       structs = decoded.structs;
+      hasDeletes = decoded.ds.clients.size > 0;
     } catch {
       throw new BadFrame("undecodable update");
     }
-    // The size check first: an update that large is refused as too large (it
-    // would trip the struct-length limit below, and say bad_update instead).
     if (this.storedBytes() + update.byteLength > DOC_MAX_BYTES) {
-      // Rows and the buffer overcount what a compacted doc holds. Never
-      // compact on a socket message (a cold load costs CPU): refuse, and
-      // let the alarm squeeze now so a retry sees the real size.
-      if (this.rowCount > 0 || this.buffer.length > 0) {
-        this.squeeze = true;
-        // Keep the batching cadence: never pull an armed alarm earlier.
-        this.armAlarmLogged(this.now() + FLUSH_MS);
+      // Bound total un-compacted bytes, not the allowance of each frame.
+      let recovery = false;
+      if (
+        hasDeletes &&
+        this.storedBytes() + update.byteLength <= DOC_MAX_BYTES + 64 * 1024
+      ) {
+        const doc = this.loadDoc();
+        try {
+          const before = Y.encodeStateAsUpdate(doc).byteLength;
+          const vector = Y.decodeStateVector(Y.encodeStateVector(doc));
+          const deletes = Y.decodeUpdate(update).ds.clients;
+          const known = [...deletes].every(([client, ranges]) =>
+            ranges.every(
+              (range) => range.clock + range.len <= (vector.get(client) ?? 0),
+            ),
+          );
+          if (known) {
+            Y.applyUpdate(doc, update);
+            recovery =
+              !hasPendingDocUpdates(doc) &&
+              Y.encodeStateAsUpdate(doc).byteLength < before;
+          }
+        } finally {
+          doc.destroy();
+        }
       }
-      ws.send(DOC_TOO_LARGE_FRAME);
-      return;
+      if (!recovery) {
+        if (this.rowCount > 0 || this.buffer.length > 0) {
+          this.squeeze = true;
+          this.armAlarmLogged(this.now() + this.flushMs());
+        }
+        ws.send(DOC_TOO_LARGE_FRAME);
+        return;
+      }
+      this.squeeze = true;
     }
     const budgetDay = Math.floor(this.now() / 86_400_000);
     if (this.isFreePlan()) {
@@ -1845,7 +1870,11 @@ export class DocRoom extends DurableObject<Env> {
             ? new Uint8Array(0)
             : Y.mergeUpdates(freshUpdates);
         // The cap counts what the room stores, not only this copy.
-        if (this.storedBytes() + update.byteLength > DOC_MAX_BYTES) {
+        if (
+          this.storedBytes() + update.byteLength > DOC_MAX_BYTES &&
+          (!r.netShrink ||
+            this.storedBytes() + update.byteLength > DOC_MAX_BYTES + 64 * 1024)
+        ) {
           const size = this.storedBytes() + update.byteLength;
           return {
             ok: false as const,
@@ -1872,6 +1901,7 @@ export class DocRoom extends DurableObject<Env> {
           });
           savedVersion = saved?.version;
         }
+        if (r.netShrink) this.squeeze = true;
         this.sv = Y.decodeStateVector(Y.encodeStateVector(doc));
         applied = r.applied;
         changes = r.changes;

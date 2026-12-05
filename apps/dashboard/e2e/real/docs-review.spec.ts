@@ -115,3 +115,52 @@ test("real local comment anchor survives a remote edit and reload", async ({
     fullPage: true,
   });
 });
+
+test("unbroken 2MB editor refusal and deletion recover through local storage", async ({
+  page,
+  member,
+}, info) => {
+  test.setTimeout(120000);
+  const stored = storedUpdates(page);
+  const artifact = await publishViaApi(member.pat, {
+    title: `Capacity ${uniq()}`,
+    format: "doc",
+    content: "Capacity fixture.\n",
+  });
+  await page.goto(`/a/${artifact.id}`);
+  const editor = page.locator('.ProseMirror[contenteditable="true"]');
+  await expect(editor).toBeVisible();
+  for (const [letter, length] of [
+    ["a", 700000],
+    ["b", 700000],
+    ["c", 680000],
+  ] as const) {
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText(letter.repeat(length));
+    await expect(
+      page.locator('.oa-docstate[data-state="saving"]'),
+    ).toBeVisible();
+    await expect(editor).toContainText(letter.repeat(100));
+    await expect(
+      page.locator('.oa-docstate[data-state="saved"]'),
+    ).toBeVisible();
+  }
+  await page.keyboard.insertText("d".repeat(30000));
+  await expect(page.getByRole("alert")).toContainText("not saved");
+  await expect(editor).not.toContainText("d".repeat(100));
+  await expect(editor).toContainText("c".repeat(100));
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  const beforeDelete = stored();
+  await page.keyboard.press("Backspace");
+  await expect.poll(stored).toBeGreaterThan(beforeDelete);
+  await expect(editor).toHaveText("");
+  await expect(page.locator('.oa-docstate[data-state="saved"]')).toBeVisible();
+  await page.reload();
+  await expect(editor).toHaveText("");
+  await page.screenshot({
+    path: info.outputPath("capacity-reload.png"),
+    fullPage: true,
+  });
+});
